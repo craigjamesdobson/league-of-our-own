@@ -68,7 +68,7 @@ Run `pnpm <script> --help` for usage details.
 ## Quick Reference
 
 **Key Commands**:
-- Development: `pnpm dev` (runs with --host flag for network access)
+- Development: `pnpm dev` (localhost only); `pnpm dev:host` to reach it from other devices on your network
 - Testing: `pnpm test` (run once), `pnpm test:watch` (watch mode), `pnpm test:ui` (visual interface)
 - Type Generation: `pnpm generate-types` (generates Supabase types)
 - Linting: `pnpm lint` (check) or `pnpm lint:fix` (auto-fix)

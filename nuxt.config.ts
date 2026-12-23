@@ -83,6 +83,8 @@ export default defineNuxtConfig({
     },
   },
 
+  ignore: ['app/types/database-generated.types.ts'],
+
   compatibilityDate: '2024-12-17',
 
   nitro: {
@@ -127,6 +129,7 @@ export default defineNuxtConfig({
     registry: {
       googleTagManager: {
         id: 'GTM-N3HLZXHC',
+        trigger: 'onNuxtReady',
       },
     },
   },

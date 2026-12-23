@@ -24,6 +24,9 @@ const { requestTransfer, playerStore, applyTransfer, addToast, getCurrentGamewee
   };
 });
 
+const { nuxtFetch } = vi.hoisted(() => ({ nuxtFetch: vi.fn() }));
+
+mockNuxtImport('$fetch', () => nuxtFetch);
 mockNuxtImport('usePlayerStore', () => () => playerStore);
 mockNuxtImport('useDraftedTeamsStore', () => () => ({ addNewTransfer: applyTransfer }));
 mockNuxtImport('useAppSettings', () => () => ({ getCurrentGameweek }));
@@ -144,12 +147,12 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-10-07T12:00:00Z'));
   requestTransfer.mockResolvedValue({ emailsSent: true });
-  vi.stubGlobal('$fetch', requestTransfer);
+  nuxtFetch.mockImplementation(requestTransfer);
 });
 
 afterEach(() => {
   vi.useRealTimers();
-  vi.unstubAllGlobals();
+  nuxtFetch.mockReset();
 });
 
 describe('transfer request selections', () => {

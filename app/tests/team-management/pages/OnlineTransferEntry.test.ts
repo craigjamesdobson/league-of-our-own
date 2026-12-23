@@ -1,7 +1,12 @@
+import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OnlineTransferEntry from '~/pages/manage-team/online.vue';
+
+const { nuxtFetch } = vi.hoisted(() => ({ nuxtFetch: vi.fn() }));
+
+mockNuxtImport('$fetch', () => nuxtFetch);
 
 const requestLink = vi.fn();
 const resetSecurityCheck = vi.fn();
@@ -45,11 +50,11 @@ describe('online transfer entry', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     requestLink.mockResolvedValue({});
-    vi.stubGlobal('$fetch', requestLink);
+    nuxtFetch.mockImplementation(requestLink);
   });
 
   afterEach(() => {
-    vi.unstubAllGlobals();
+    nuxtFetch.mockReset();
   });
 
   it('asks for the security check before requesting a team link', async () => {

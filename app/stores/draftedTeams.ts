@@ -126,7 +126,6 @@ export const useDraftedTeamsStore = defineStore('drafted-teams-store', () => {
         team_email: draftedTeamData.team_email,
         allowed_transfers: draftedTeamData.allowed_transfers,
         total_team_value: draftedTeamData.total_team_value ?? 0,
-        is_invalid_team: draftedTeamData.is_invalid_team ?? false,
         active_season: activeSeason,
       });
       await supabase.from('drafted_players').upsert(formattedDraftedPlayers);

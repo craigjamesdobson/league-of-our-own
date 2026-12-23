@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createMockPlayer } from '@/tests/factories/players';
 import {
-  aggregatePlayerStatistics,
+  mapPlayerSeasonStatistics,
   mergePlayersWithSeasonStatistics,
 } from '@/stores/players';
 
 describe('mergePlayersWithSeasonStatistics', () => {
-  it('uses app-owned player_statistics totals for displayed player stats', () => {
+  it('uses app-owned season totals for displayed player stats', () => {
     const player = createMockPlayer({
       player_id: 1,
       goals_scored: 99,
@@ -18,19 +18,11 @@ describe('mergePlayersWithSeasonStatistics', () => {
     const [result] = mergePlayersWithSeasonStatistics([player], [
       {
         player_id: 1,
-        goals: 2,
+        goals: 3,
         assists: 1,
-        clean_sheet: true,
-        red_card: false,
-        points: 13,
-      },
-      {
-        player_id: 1,
-        goals: 1,
-        assists: null,
-        clean_sheet: false,
-        red_card: true,
-        points: 5,
+        clean_sheets: 1,
+        red_cards: 1,
+        points: 18,
       },
     ]);
 
@@ -88,25 +80,20 @@ describe('mergePlayersWithSeasonStatistics', () => {
   });
 });
 
-describe('aggregatePlayerStatistics', () => {
-  it('treats null numeric values as zero and false booleans as no event', () => {
-    const totals = aggregatePlayerStatistics([
-      {
-        player_id: 3,
-        goals: null,
-        assists: null,
-        clean_sheet: null,
-        red_card: false,
-        points: 0,
-      },
+describe('mapPlayerSeasonStatistics', () => {
+  it('keys each player\'s season totals by player id', () => {
+    const totals = mapPlayerSeasonStatistics([
+      { player_id: 3, goals: 10, assists: 2, clean_sheets: 0, red_cards: 1, points: 41 },
+      { player_id: 4, goals: 0, assists: 0, clean_sheets: 5, red_cards: 0, points: 10 },
     ]);
 
     expect(totals.get(3)).toEqual({
-      season_goals: 0,
-      season_assists: 0,
+      season_goals: 10,
+      season_assists: 2,
       season_clean_sheets: 0,
-      season_red_cards: 0,
-      season_points: 0,
+      season_red_cards: 1,
+      season_points: 41,
     });
+    expect(totals.get(4)?.season_clean_sheets).toBe(5);
   });
 });

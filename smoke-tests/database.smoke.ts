@@ -24,6 +24,44 @@ test('public player and club views are reachable', async ({ request }) => {
   }
 });
 
+test('player season totals match the recorded fixture statistics', async ({ request }) => {
+  const totalsResponse = await request.get(
+    databaseRequest.url('player_season_statistics?select=player_id,goals,points&order=points.desc&limit=1'),
+    { headers: databaseRequest.headers() },
+  );
+  expect(totalsResponse.ok(), `Season totals returned HTTP ${totalsResponse.status()}`).toBe(true);
+  const [leader] = z.array(z.object({
+    player_id: z.number().int(),
+    goals: z.number().int(),
+    points: z.number().int(),
+  })).parse(await totalsResponse.json());
+  if (!leader) return;
+
+  const rowsResponse = await request.get(
+    databaseRequest.url(`player_statistics?select=goals,points&player_id=eq.${leader.player_id}`),
+    { headers: databaseRequest.headers() },
+  );
+  expect(rowsResponse.ok(), `Player statistics returned HTTP ${rowsResponse.status()}`).toBe(true);
+  const rows = z.array(z.object({ goals: z.number().int().nullable(), points: z.number().int() }))
+    .parse(await rowsResponse.json());
+
+  expect(leader.points).toBe(rows.reduce((total, row) => total + row.points, 0));
+  expect(leader.goals).toBe(rows.reduce((total, row) => total + (row.goals ?? 0), 0));
+});
+
+test('top players by position RPC is installed and responds', async ({ request }) => {
+  const response = await request.get(databaseRequest.url('rpc/get_top_players_by_position'), {
+    headers: databaseRequest.headers(),
+  });
+  expect(response.ok(), `Top players RPC returned HTTP ${response.status()}`).toBe(true);
+  const players = z.array(z.object({
+    position: z.number().int().min(1).max(4),
+    player_id: z.number().int(),
+    points: z.number().int(),
+  })).parse(await response.json());
+  expect(new Set(players.map(player => player.position)).size).toBeLessThanOrEqual(4);
+});
+
 test('public team lookup RPC is installed and responds', async ({ request }) => {
   const settings = await readSmokeSettings(request);
   const response = await request.get(databaseRequest.url('rpc/get_drafted_teams_by_season'), {

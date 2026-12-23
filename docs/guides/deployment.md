@@ -104,6 +104,8 @@ The suite checks that:
 
 - Operational settings parse correctly and the player/club API and public team
   lookup RPC respond.
+- The season totals view matches the recorded fixture statistics for the
+  player with the most season points, and the top-players RPC responds.
 - Anonymous users cannot select manager email addresses, edit keys or private
   transfer requests. Permission probes use `limit=0` and never retrieve those
   values.

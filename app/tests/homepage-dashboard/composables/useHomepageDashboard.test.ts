@@ -55,8 +55,15 @@ const mockFrom = vi.fn().mockImplementation((table: string) => {
   return makeChain(response);
 });
 
+let rpcQueues: Record<string, MockResponse[]> = {};
+
+const mockRpc = vi.fn().mockImplementation((name: string) => {
+  const queue = rpcQueues[name];
+  return Promise.resolve(queue && queue.length > 0 ? queue.shift()! : { data: null, error: null });
+});
+
 mockNuxtImport('useSupabaseClient', () => {
-  return () => ({ from: mockFrom });
+  return () => ({ from: mockFrom, rpc: mockRpc });
 });
 
 describe('useHomepageDashboard', () => {
@@ -87,8 +94,8 @@ describe('useHomepageDashboard', () => {
 describe('dashboard empty statistics', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    rpcQueues = {};
     tableQueues = {
-      player_statistics: Array.from({ length: 4 }, () => ({ data: [], error: null })),
       weekly_statistics: [{ data: [], error: null }],
       drafted_transfers: [{ data: [], error: null }],
       settings: [{
@@ -116,7 +123,7 @@ describe('dashboard empty statistics', () => {
     { description: 'empty array', data: [] },
     { description: 'null result', data: null },
   ])('loads empty position statistics without reporting database errors: $description', async ({ data }) => {
-    tableQueues['player_statistics'] = Array.from({ length: 4 }, () => ({ data, error: null }));
+    rpcQueues['get_top_players_by_position'] = [{ data, error: null }];
     tableQueues['weekly_statistics'] = [{ data, error: null }];
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     const [dashboard, app] = withSetup(() => useHomepageDashboard());
@@ -132,18 +139,58 @@ describe('dashboard empty statistics', () => {
 
   it('still reports a failed player-statistics query', async () => {
     const queryError = { message: 'Permission denied' };
-    tableQueues['player_statistics'] = [
-      { data: null, error: queryError },
-      ...Array.from({ length: 3 }, () => ({ data: [], error: null })),
-    ];
+    rpcQueues['get_top_players_by_position'] = [{ data: null, error: queryError }];
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     const [dashboard, app] = withSetup(() => useHomepageDashboard());
 
     await dashboard.loadDashboardData();
 
-    expect(consoleError).toHaveBeenCalledWith('Error fetching top GK players:', queryError);
+    expect(consoleError).toHaveBeenCalledWith('Error fetching top position players:', queryError);
     expect(consoleError).toHaveBeenCalledTimes(1);
-    expect(dashboard.topPositionPlayers.value[1]).toBeNull();
+    expect(dashboard.topPositionPlayers.value).toEqual({ 1: null, 2: null, 3: null, 4: null });
+    app.unmount();
+  });
+});
+
+describe('top players by position', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    tableQueues = {};
+    rpcQueues = {};
+    mockFetchWeeklyStatsData.mockResolvedValue([]);
+    mockFetchWeeklyWinners.mockResolvedValue(undefined);
+  });
+
+  it('groups the season leaders by position and keeps everyone tied on the top total', async () => {
+    rpcQueues['get_top_players_by_position'] = [{
+      data: [
+        { position: 1, player_id: 10, web_name: 'Keeper', image: 'keeper.png', points: 60 },
+        { position: 4, player_id: 40, web_name: 'Haaland', image: 'haaland.png', points: 95 },
+        { position: 4, player_id: 41, web_name: 'Calvert-Lewin', image: 'dcl.png', points: 95 },
+      ],
+      error: null,
+    }];
+    const [dashboard, app] = withSetup(() => useHomepageDashboard());
+
+    await dashboard.loadDashboardData();
+
+    expect(mockRpc).toHaveBeenCalledWith('get_top_players_by_position');
+    expect(mockFrom).not.toHaveBeenCalledWith('player_statistics');
+    expect(dashboard.topPositionPlayers.value).toEqual({
+      1: {
+        points: 60,
+        players: [{ web_name: 'Keeper', points: 60, position: 1, image: 'keeper.png' }],
+      },
+      2: null,
+      3: null,
+      4: {
+        points: 95,
+        players: [
+          { web_name: 'Haaland', points: 95, position: 4, image: 'haaland.png' },
+          { web_name: 'Calvert-Lewin', points: 95, position: 4, image: 'dcl.png' },
+        ],
+      },
+    });
     app.unmount();
   });
 });
@@ -152,12 +199,7 @@ describe('fetchWeeklyTransfers - player_out resolution', () => {
   // Populate queues for every table touched by loadDashboardData that isn't
   // directly under test (fetchTopPositionPlayers and loadCurrentGameweek).
   const setupBaseQueues = (gameweek: number) => {
-    tableQueues['player_statistics'] = [
-      { data: [], error: null },
-      { data: [], error: null },
-      { data: [], error: null },
-      { data: [], error: null },
-    ];
+    rpcQueues['get_top_players_by_position'] = [{ data: [], error: null }];
     tableQueues['settings'] = [{
       data: [
         { setting_key: 'active_season', setting_value: '26-27' },
@@ -176,6 +218,7 @@ describe('fetchWeeklyTransfers - player_out resolution', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     tableQueues = {};
+    rpcQueues = {};
     mockWeeklyData.value = undefined;
     mockWeeklyWinners.value = undefined;
   });

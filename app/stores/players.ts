@@ -7,6 +7,7 @@ import type {
   PlayerWithSeasonStatistics,
 } from '~/types/Player';
 import type { Database, Tables } from '~/types/database.types';
+import { useLeagueDataChanges } from '~/composables/useLeagueDataChanges';
 
 type PlayerSeasonStatisticRow = Pick<Tables<'player_season_statistics'>, 'player_id' | 'goals' | 'assists' | 'clean_sheets' | 'red_cards' | 'points'>;
 type PreviousSeasonStatisticRow = Pick<Tables<'player_previous_season_statistics'>, 'player_id' | 'goals' | 'assists' | 'clean_sheets' | 'red_cards' | 'points' | 'minutes'>;
@@ -75,6 +76,7 @@ export const usePlayerStore = defineStore('player-store', () => {
   const playerDataLastSyncedAt: Ref<string | null> = ref(null);
   const previousSeasonStatisticsAvailable = ref(false);
   const isLoaded = ref(false);
+  const { playerStatisticsRevision } = useLeagueDataChanges();
 
   const fetchPlayers = async () => {
     const supabase = useSupabaseClient<Database>();
@@ -130,6 +132,31 @@ export const usePlayerStore = defineStore('player-store', () => {
       }
     }
   };
+
+  const refreshSeasonStatistics = async () => {
+    if (players.value.length === 0) return;
+
+    const supabase = useSupabaseClient<Database>();
+    const revision = playerStatisticsRevision.value;
+    const { data, error } = await supabase
+      .from('player_season_statistics')
+      .select('player_id, goals, assists, clean_sheets, red_cards, points');
+
+    if (playerStatisticsRevision.value !== revision) return;
+
+    if (error) {
+      console.error('Error refreshing player statistics:', error.message);
+      return;
+    }
+
+    const statisticsByPlayerId = mapPlayerSeasonStatistics(data ?? []);
+    players.value = players.value.map(player => ({
+      ...player,
+      ...(statisticsByPlayerId.get(player.player_id) ?? emptyPlayerSeasonStatistics()),
+    }));
+  };
+
+  watch(playerStatisticsRevision, refreshSeasonStatistics);
 
   const fetchClubs = async () => {
     const supabase = useSupabaseClient<Database>();

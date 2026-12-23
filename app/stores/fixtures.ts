@@ -125,10 +125,26 @@ export const useFixtureStore = defineStore('fixture-store', () => {
     return data;
   };
 
+  const reloadSavedFixture = async (id: number, savedChanges: Partial<Fixture>) => {
+    try {
+      return await fetchFixtureByID(id);
+    }
+    catch (error) {
+      console.error('The fixture was saved but could not be reloaded:', error);
+      fixtures.value = fixtures.value?.map(
+        fixture => fixture.id === id ? { ...fixture, ...savedChanges } : fixture,
+      ) ?? null;
+
+      const cachedFixture = fixtures.value?.find(fixture => fixture.id === id);
+      return cachedFixture ? { ...cachedFixture } : null;
+    }
+  };
+
   const saveFixtureResult = async (
     fixtureData: Fixture,
     playersWithStats: PlayerWithStats[],
   ) => {
+    const user = useSupabaseUser();
     const { error } = await supabase.rpc('save_fixture_result', {
       p_fixture_id: fixtureData.id,
       p_home_team_score: fixtureData.home_team_score,
@@ -147,7 +163,13 @@ export const useFixtureStore = defineStore('fixture-store', () => {
 
     notifyPlayerStatisticsChanged();
 
-    return await fetchFixtureByID(fixtureData.id);
+    return await reloadSavedFixture(fixtureData.id, {
+      home_team_score: fixtureData.home_team_score,
+      away_team_score: fixtureData.away_team_score,
+      populated_by: user.value?.id || null,
+      populated_at: new Date().toISOString(),
+      populated_profile: null,
+    });
   };
 
   const fetchPlayersWithStatistics = async (
@@ -190,8 +212,7 @@ export const useFixtureStore = defineStore('fixture-store', () => {
 
     if (error) throw new Error(error.message);
 
-    // Return the updated fixture with profile data
-    return await fetchFixtureByID(fixtureId);
+    return await reloadSavedFixture(fixtureId, { ...updateData, verified_profile: null });
   };
 
   const checkWeekVerificationStatus = (gameweek: number) => {

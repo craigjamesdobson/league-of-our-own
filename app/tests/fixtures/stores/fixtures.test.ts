@@ -144,6 +144,36 @@ describe('fixture save state', () => {
     expect(store.fixtures).toEqual([savedFixture, otherFixture]);
   });
 
+  it('reports a successful save when only the reload afterwards fails', async () => {
+    const store = useFixtureStore();
+    const otherFixture = { ...fixture, id: 2 };
+    store.fixtures = [{ ...fixture, populated_by: null, populated_at: null }, otherFixture];
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    rpc.mockResolvedValue({ error: null });
+    from.mockReturnValueOnce(queryResponse(null, { message: 'Network error' }));
+
+    const result = await store.saveFixtureResult({ ...fixture, home_team_score: 2 }, []);
+
+    expect(result).toMatchObject({ id: 1, home_team_score: 2, populated_by: 'admin' });
+    expect(store.fixtures).toEqual([
+      expect.objectContaining({ id: 1, home_team_score: 2, populated_by: 'admin', populated_at: expect.any(String) }),
+      otherFixture,
+    ]);
+  });
+
+  it('reports a successful verification when only the reload afterwards fails', async () => {
+    const store = useFixtureStore();
+    store.fixtures = [{ ...fixture }];
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    from
+      .mockReturnValueOnce(queryResponse(null))
+      .mockReturnValueOnce(queryResponse(null, { message: 'Network error' }));
+
+    await store.updateFixtureVerificationStatus(1, true);
+
+    expect(store.checkWeekVerificationStatus(4)).toBe(true);
+  });
+
   it('updates dependent views after a fixture result is saved', async () => {
     const store = useFixtureStore();
     const { playerStatisticsRevision } = useLeagueDataChanges();

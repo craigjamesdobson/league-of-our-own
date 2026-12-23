@@ -12,6 +12,10 @@ import {
 } from '@/composables/useTeamBuilder';
 import { withSetup } from '@/tests/setup';
 
+const { nuxtFetch } = vi.hoisted(() => ({ nuxtFetch: vi.fn() }));
+
+mockNuxtImport('$fetch', () => nuxtFetch);
+
 // Mock Nuxt composables used by useTeamBuilder
 mockNuxtImport('useSupabaseClient', () => {
   return () => ({
@@ -46,7 +50,7 @@ vi.mock('@/utils/utility', () => ({
 }));
 
 afterEach(() => {
-  vi.unstubAllGlobals();
+  nuxtFetch.mockReset();
 });
 
 describe('team submission error messages', () => {
@@ -216,7 +220,7 @@ describe('useTeamBuilder - Budget Calculations', () => {
           ...savedTeam,
           players: [],
         });
-      vi.stubGlobal('$fetch', fetchMock);
+      nuxtFetch.mockImplementation(fetchMock);
 
       const [teamBuilder, app] = withSetup(() => useTeamBuilder());
       teamBuilder.draftedTeamData.value = createMockTeamInsertData();

@@ -12,7 +12,7 @@ This document provides comprehensive documentation of the PostgreSQL database sc
 - **Platform**: PostgreSQL via Supabase
 - **Security**: Row Level Security (RLS) enabled
 - **Core Tables**: 9 primary tables
-- **Views**: 1 computed view (`players_view`)
+- **Views**: 2 computed views (`players_view`, `player_season_statistics`)
 - **Functions**: 10+ stored procedures
 - **Real-time**: Supabase subscriptions enabled
 
@@ -405,6 +405,21 @@ The public player view includes the FPL reference fields used by the player
 search, including `total_points`. While team building is open, the search uses
 these FPL fields as previous-season reference stats; after registration closes,
 it uses the app-calculated totals from `player_statistics`.
+
+#### `player_season_statistics`
+
+One row per player with their season goals, assists, clean sheets, red cards
+and points, summed from `player_statistics` in the database. The player search
+reads this view rather than every `player_statistics` row: the API returns at
+most 1,000 rows per request, and a season holds several thousand fixture rows.
+The view uses the caller's row-level security and is read-only.
+
+#### `get_top_players_by_position()`
+```sql
+-- Returns the players with the highest season points in each position, including ties
+-- Built on player_season_statistics and players_view
+-- Used for: Homepage top performers
+```
 
 #### `get_player_stats_by_team_id(team_id integer)`
 ```sql

@@ -1,0 +1,93 @@
+name: Season simulation
+
+on:
+  pull_request:
+    branches: [main, staging]
+    paths:
+      - scripts/simulate-season.ts
+      - server/utils/seasonSimulation*.ts
+      - server/utils/fpl*.ts
+      - app/composables/useWeeklyStats.ts
+      - app/logic/fixtures/**
+      - supabase/migrations/**
+      - .github/workflows/season-simulation.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: season-simulation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: 2.45.5
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Start local Supabase
+        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector
+
+      - name: Create a local admin profile
+        run: |
+          eval "$(supabase status -o env)"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          insert into auth.users (id, email, aud, role)
+          values ('00000000-0000-4000-8000-00000000a001', 'ci-admin@local.test', 'authenticated', 'authenticated');
+          insert into public.profiles (id, full_name, username)
+          values ('00000000-0000-4000-8000-00000000a001', 'CI Admin', 'ci-admin')
+          on conflict (id) do nothing;
+          SQL
+
+      - name: Simulate a season past the API row cap
+        run: pnpm db:simulate-season --target local --through 20 --teams 45 --seed 1
+
+      - name: Simulate again over the top of the first run
+        run: pnpm db:simulate-season --target local --through 38 --teams 12 --seed 5
+
+      - name: Check the final database state
+        run: |
+          eval "$(supabase status -o env)"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -A -t <<'SQL'
+          do $$
+          begin
+            if (select count(*) from public.drafted_teams) <> 12 then
+              raise exception 'expected 12 simulated teams';
+            end if;
+            if (select count(*) from public.weekly_statistics) <> 12 * 38 then
+              raise exception 'expected a weekly total for every team and gameweek';
+            end if;
+            if exists (select 1 from public.drafted_teams where team_email !~ '@local\.test$') then
+              raise exception 'found a team email outside local.test';
+            end if;
+            if exists (select 1 from public.fixtures where home_team_score is null) then
+              raise exception 'expected every fixture to have a result through gameweek 38';
+            end if;
+          end
+          $$;
+          SQL
+
+      - name: Stop local Supabase
+        if: always()
+        run: supabase stop

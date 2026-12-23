@@ -8,6 +8,17 @@ import { getPositionName } from '@/utils/playerPosition';
 import { useAppSettings } from '@/composables/useAppSettings';
 import { useLeagueDataChanges } from '~/composables/useLeagueDataChanges';
 
+const TOP_PLAYER_POSITIONS = [
+  PlayerPosition.GOALKEEPER,
+  PlayerPosition.DEFENDER,
+  PlayerPosition.MIDFIELDER,
+  PlayerPosition.FORWARD,
+];
+
+const emptyTopPositionPlayers = (): { [key: number]: TopPositionPlayers | null } => Object.fromEntries(
+  TOP_PLAYER_POSITIONS.map(position => [position, null]),
+);
+
 export function useHomepageDashboard() {
   const tableStore = useTableStore();
   const supabase = useSupabaseClient<Database>();
@@ -18,12 +29,7 @@ export function useHomepageDashboard() {
   const error = ref<string | null>(null);
   const weeklyData = ref<WeeklyData[] | undefined>();
   const weeklyTransfers = ref<WeeklyTransfer[]>([]);
-  const topPositionPlayers = ref<{ [key: number]: TopPositionPlayers | null }>({
-    [PlayerPosition.GOALKEEPER]: null,
-    [PlayerPosition.DEFENDER]: null,
-    [PlayerPosition.MIDFIELDER]: null,
-    [PlayerPosition.FORWARD]: null,
-  });
+  const topPositionPlayers = ref(emptyTopPositionPlayers());
 
   const currentGameweek = ref<number | null>(null);
 
@@ -87,68 +93,29 @@ export function useHomepageDashboard() {
   const fetchTopPositionPlayers = async (): Promise<void> => {
     const revision = playerStatisticsRevision.value;
     try {
-      const positions = [PlayerPosition.GOALKEEPER, PlayerPosition.DEFENDER, PlayerPosition.MIDFIELDER, PlayerPosition.FORWARD];
-
-      const results = await Promise.all(positions.map(async (position) => {
-        const { data: topPlayerStats, error: statsError } = await supabase
-          .from('player_statistics')
-          .select(`
-            player_id,
-            points,
-            players_view!inner(web_name, position, image)
-          `)
-          .eq('players_view.position', position);
-
-        if (statsError) console.error(`Error fetching top ${getPositionName(position)} players:`, statsError);
-        if (statsError) return { position, players: topPositionPlayers.value[position] };
-        if (!topPlayerStats || topPlayerStats.length === 0) {
-          return { position, players: null };
-        }
-
-        const playerTotals = topPlayerStats.reduce((acc, stat) => {
-          const playerId = stat.player_id;
-          if (!acc[playerId]) {
-            acc[playerId] = {
-              totalPoints: 0,
-              web_name: stat.players_view.web_name,
-              position: position,
-              image: stat.players_view.image,
-            };
-          }
-          acc[playerId].totalPoints += stat.points;
-          return acc;
-        }, {} as Record<number, { totalPoints: number; web_name: string; position: number; image?: string }>);
-
-        const sortedPlayers = Object.values(playerTotals)
-          .sort((a, b) => b.totalPoints - a.totalPoints);
-
-        if (sortedPlayers.length === 0 || !sortedPlayers[0]) {
-          console.error(`No players found for position ${getPositionName(position)}`);
-          return { position, players: null };
-        }
-
-        const highestPoints = sortedPlayers[0].totalPoints;
-        const topPlayers = sortedPlayers.filter(player => player.totalPoints === highestPoints);
-
-        return {
-          position,
-          players: {
-            players: topPlayers.map(player => ({
-              web_name: player.web_name,
-              points: player.totalPoints,
-              position: position,
-              image: player.image,
-            })),
-            points: highestPoints,
-          },
-        };
-      }));
+      const { data, error: topPlayersError } = await supabase.rpc('get_top_players_by_position');
 
       if (playerStatisticsRevision.value !== revision) return;
 
-      results.forEach(({ position, players }) => {
-        topPositionPlayers.value[position] = players || null;
-      });
+      if (topPlayersError) {
+        console.error('Error fetching top position players:', topPlayersError);
+        return;
+      }
+
+      const topPlayers = data ?? [];
+
+      topPositionPlayers.value = Object.fromEntries(TOP_PLAYER_POSITIONS.map((position) => {
+        const players = topPlayers
+          .filter(player => player.position === position)
+          .map(player => ({
+            web_name: player.web_name,
+            points: player.points,
+            position,
+            image: player.image,
+          }));
+
+        return [position, players[0] ? { players, points: players[0].points } : null];
+      }));
     }
     catch (err) {
       console.error('Error fetching top position players:', err);

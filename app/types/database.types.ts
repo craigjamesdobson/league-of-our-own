@@ -34,6 +34,16 @@ export type Database = MergeDeep<
           };
           Returns: undefined;
         };
+        get_top_players_by_position: {
+          Args: Record<PropertyKey, never>;
+          Returns: {
+            image: string;
+            player_id: number;
+            points: number;
+            position: number;
+            web_name: string;
+          }[];
+        };
         save_team_submission: {
           Args: {
             p_contact_number: string | null;
@@ -59,6 +69,17 @@ export type Database = MergeDeep<
         };
       };
       Views: {
+        player_season_statistics: {
+          Row: {
+            assists: number;
+            clean_sheets: number;
+            goals: number;
+            player_id: number;
+            points: number;
+            red_cards: number;
+          };
+          Relationships: [];
+        };
         players_view: {
           Row: {
             assists: number;

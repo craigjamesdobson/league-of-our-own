@@ -66,10 +66,57 @@ pnpm db:rebuild-staging \
 The staging pooler host can be found in: **Supabase dashboard → Settings → Database → Connection pooling**  
 (e.g. `aws-1-eu-west-1.pooler.supabase.com`)
 
+### 4. Simulate a Season (`simulate-season.ts`)
+
+Replaces the target's league data with a generated season, so you can test any
+point in the season without real managers' data. It uses the official FPL clubs,
+players and fixtures, then generates fantasy teams, transfers and results up to
+the gameweek you choose. The same `--seed` always gives the same season.
+
+```bash
+pnpm db:simulate-season --target dry-run --through 25          # no database, writes files only
+pnpm db:simulate-season --target local --through 25 --teams 45
+
+STAGING_DB_PASSWORD=YOUR_STAGING_DB_PASSWORD pnpm db:simulate-season --target staging \
+  --through 25 --teams 45 \
+  --staging-project-id YOUR_STAGING_PROJECT_ID \
+  --staging-pooler-host YOUR_STAGING_POOLER_HOST \
+  --staging-anon-key YOUR_STAGING_ANON_KEY \
+  --prod-project-id YOUR_PROD_PROJECT_ID
+```
+
+What it writes:
+
+- Clubs, players and all 380 fixtures, with results, entered and verified, up to `--through`.
+- `--teams` fantasy teams named `Simulated XI n`, with `@local.test` or `@staging.test` email addresses. Half of them are allowed transfers and make up to two.
+- Player statistics for every played fixture, scored with the league rules.
+- Weekly team totals, taken from the app's own calculation (`get_drafted_teams_with_player_points_by_gameweek` and `calculateWeeklyStats`), the same way the fixtures page saves a gameweek.
+- Settings: the active season, `current_gameweek` set to `--through`, the site and league data open and registration closed.
+
+Cases it always includes: a hat-trick, a brace, a defender with a clean sheet
+and a red card (-8), a red card on its own (-10), a goalkeeper goal, a blank and
+a double gameweek (from 5 gameweeks) with a goal in each match. It tries up to
+100 seeds from `--seed` to find a season with a tied weekly winner. Around 16
+gameweeks of results pass the API's 1,000-row cap.
+
+Before saving the weekly totals it checks the app's team points against totals
+it worked out on its own, and stops if they differ. Afterwards it checks the
+league table and, where the database has it, the `player_season_statistics`
+view. Each run saves its data to `.scratch/season-simulation/`.
+
+**It deletes every fantasy team, transfer, transfer request, fixture, player
+and score on the target.** For staging it refuses a project ID that matches
+production, and asks you to type `simulate-staging` after showing how many teams
+it is about to replace. The staging anonymous key is the public one in the
+`staging` GitHub environment's `SUPABASE_KEY`.
+
+The `Season simulation` GitHub workflow runs it twice against a local Supabase
+in CI whenever the generator, the scoring code or the migrations change.
+
 ## Safety Guarantees
 
 - Production is **never written to** — `dump_user` has no write privileges at the PostgreSQL level
-- All scripts require **explicit typed confirmation** before proceeding
+- All staging scripts require **explicit typed confirmation** before proceeding
 - Staging scripts verify the staging project ID **does not match** production
 - No credentials are stored in files — all provided as CLI arguments at runtime
 - Scripts clean up any temporary Supabase CLI links after use

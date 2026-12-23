@@ -24,7 +24,7 @@ Project-specific guidance for **League of Our Own** - a Nuxt fantasy football we
    Do not run `supabase link`, `supabase db push`, `supabase db pull`, or any CLI subcommand that connects to a remote database. If a Supabase CLI command is needed, tell the user what to run and let them execute it. The only safe local commands are `supabase start`, `supabase stop`, `supabase db reset`, `supabase migration new`, and `supabase gen types --local`.
 
 4. **Never run write operations against any remote database.**
-   This includes INSERT, UPDATE, DELETE, DROP, ALTER, TRUNCATE, or any other mutating SQL against production or staging. The restore scripts in `scripts/` are the only approved mechanism for writing to staging, and they include safety checks to prevent targeting production.
+   This includes INSERT, UPDATE, DELETE, DROP, ALTER, TRUNCATE, or any other mutating SQL against production or staging. The restore scripts in `scripts/` and the season simulator (`pnpm db:simulate-season`) are the only approved mechanisms for writing to staging, and they include safety checks to prevent targeting production. The user runs them; Claude does not.
 
 ### Production Read-Only Access
 

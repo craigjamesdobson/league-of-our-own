@@ -8,7 +8,7 @@ import type {
 } from '~/types/Player';
 import type { Database, Tables } from '~/types/database.types';
 
-type PlayerStatisticRow = Pick<Tables<'player_statistics'>, 'player_id' | 'goals' | 'assists' | 'clean_sheet' | 'red_card' | 'points'>;
+type PlayerSeasonStatisticRow = Pick<Tables<'player_season_statistics'>, 'player_id' | 'goals' | 'assists' | 'clean_sheets' | 'red_cards' | 'points'>;
 type PreviousSeasonStatisticRow = Pick<Tables<'player_previous_season_statistics'>, 'player_id' | 'goals' | 'assists' | 'clean_sheets' | 'red_cards' | 'points' | 'minutes'>;
 type Club = Pick<Tables<'teams'>, 'id' | 'name' | 'short_name'>;
 
@@ -30,21 +30,15 @@ const emptyPreviousSeasonStatistics = (playerId: number): PlayerPreviousSeasonSt
   previous_season_minutes: 0,
 });
 
-const aggregatePlayerStatistics = (playerStatistics: PlayerStatisticRow[]) => {
-  return playerStatistics.reduce((totals, statistic) => {
-    const current = totals.get(statistic.player_id) ?? emptyPlayerSeasonStatistics();
-
-    totals.set(statistic.player_id, {
-      season_goals: current.season_goals + (statistic.goals ?? 0),
-      season_assists: current.season_assists + (statistic.assists ?? 0),
-      season_clean_sheets: current.season_clean_sheets + (statistic.clean_sheet ? 1 : 0),
-      season_red_cards: current.season_red_cards + (statistic.red_card ? 1 : 0),
-      season_points: current.season_points + (statistic.points ?? 0),
-    });
-
-    return totals;
-  }, new Map<number, PlayerSeasonStatistics>());
-};
+const mapPlayerSeasonStatistics = (rows: PlayerSeasonStatisticRow[]) => new Map<number, PlayerSeasonStatistics>(
+  rows.map(row => [row.player_id, {
+    season_goals: row.goals,
+    season_assists: row.assists,
+    season_clean_sheets: row.clean_sheets,
+    season_red_cards: row.red_cards,
+    season_points: row.points,
+  }]),
+);
 
 const mapPreviousSeasonStatistics = (
   statistics: PreviousSeasonStatisticRow[],
@@ -60,10 +54,10 @@ const mapPreviousSeasonStatistics = (
 
 const mergePlayersWithSeasonStatistics = (
   players: Player[],
-  playerStatistics: PlayerStatisticRow[],
+  seasonStatistics: PlayerSeasonStatisticRow[],
   previousSeasonStatistics: PlayerPreviousSeasonStatistics[] = [],
 ): PlayerWithSeasonStatistics[] => {
-  const statisticsByPlayerId = aggregatePlayerStatistics(playerStatistics);
+  const statisticsByPlayerId = mapPlayerSeasonStatistics(seasonStatistics);
   const previousSeasonStatisticsByPlayerId = new Map(
     previousSeasonStatistics.map(statistics => [statistics.player_id, statistics]),
   );
@@ -87,7 +81,7 @@ export const usePlayerStore = defineStore('player-store', () => {
     try {
       const [
         { data: playerData, error: playerError },
-        { data: playerStatisticsData, error: playerStatisticsError },
+        { data: seasonStatisticsData, error: seasonStatisticsError },
         { data: previousSeasonStatisticsData, error: previousSeasonStatisticsError },
       ] = await Promise.all([
         supabase
@@ -95,8 +89,8 @@ export const usePlayerStore = defineStore('player-store', () => {
           .select(`*`)
           .order('minutes', { ascending: false }),
         supabase
-          .from('player_statistics')
-          .select('player_id, goals, assists, clean_sheet, red_card, points'),
+          .from('player_season_statistics')
+          .select('player_id, goals, assists, clean_sheets, red_cards, points'),
         supabase
           .from('player_previous_season_statistics')
           .select('player_id, goals, assists, clean_sheets, red_cards, points, minutes'),
@@ -107,8 +101,8 @@ export const usePlayerStore = defineStore('player-store', () => {
         return;
       }
 
-      if (playerStatisticsError) {
-        console.error('Error fetching player statistics:', playerStatisticsError.message);
+      if (seasonStatisticsError) {
+        console.error('Error fetching player statistics:', seasonStatisticsError.message);
         return;
       }
 
@@ -121,7 +115,7 @@ export const usePlayerStore = defineStore('player-store', () => {
 
       players.value = mergePlayersWithSeasonStatistics(
         playerData ?? [],
-        playerStatisticsData ?? [],
+        seasonStatisticsData ?? [],
         mapPreviousSeasonStatistics(previousSeasonStatisticsData ?? []),
       );
       await fetchPlayerDataLastSyncedAt();
@@ -255,7 +249,7 @@ export const usePlayerStore = defineStore('player-store', () => {
 });
 
 export {
-  aggregatePlayerStatistics,
+  mapPlayerSeasonStatistics,
   mapPreviousSeasonStatistics,
   mergePlayersWithSeasonStatistics,
 };

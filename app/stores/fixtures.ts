@@ -153,17 +153,6 @@ export const useFixtureStore = defineStore('fixture-store', () => {
     if (error) throw new Error(error.message);
   };
 
-  const fetchPlayersWithStatisticsByGameweek = async (gameweek: number) => {
-    const { data, error } = await supabase
-      .from('player_statistics')
-      .select()
-      .eq('fixture_id(game_week)', gameweek);
-
-    if (error) throw new Error(error.message);
-
-    return populatePlayersWithStats([...playerStore.players], data);
-  };
-
   const fetchPlayersWithStatistics = async (
     fixtureID: number,
     teamID: number,
@@ -257,7 +246,6 @@ export const useFixtureStore = defineStore('fixture-store', () => {
     fetchFixtures,
     fetchFixtureByID,
     fetchPlayersWithStatistics,
-    fetchPlayersWithStatisticsByGameweek,
     updateFixtureScore,
     updatePlayerStatistics,
     updateFixtureVerificationStatus,

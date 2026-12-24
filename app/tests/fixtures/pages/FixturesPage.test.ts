@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   fetchTeams: vi.fn().mockResolvedValue([]),
   push: vi.fn().mockResolvedValue(undefined),
   from: vi.fn(),
+  addToast: vi.fn(),
 }));
 const fixture: Fixture = {
   id: 1,
@@ -37,7 +38,7 @@ mockNuxtImport('useRouter', () => () => ({
   beforeResolve: vi.fn(), onError: vi.fn(),
 }));
 mockNuxtImport('useSupabaseClient', () => () => ({ from: mocks.from }));
-vi.mock('@nuxt/ui/composables', () => ({ useToast: () => ({ add: vi.fn() }) }));
+vi.mock('@nuxt/ui/composables', () => ({ useToast: () => ({ add: mocks.addToast }) }));
 vi.mock('~/stores/fixtures', () => ({ useFixtureStore: () => store }));
 vi.mock('~/stores/draftedTeams', () => ({
   useDraftedTeamsStore: () => ({ fetchDraftedTeamsWithPlayerPointsByGameweek: mocks.fetchTeams }),
@@ -146,6 +147,32 @@ describe('cached fixture list', () => {
     await flushPromises();
 
     expect(wrapper.find('[data-points]').text()).toBe('Latest totals');
+    wrapper.unmount();
+  });
+
+  it('shows an error and keeps the dashboard as it was when a gameweek fails to save', async () => {
+    mocks.fetchFixtures.mockImplementation(async () => {
+      store.fixtures = [{ ...fixture, verified_by: 'verifier', verified_at: '2026-10-02T12:00:00Z' }];
+    });
+    mocks.from.mockReturnValue({
+      delete: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockResolvedValue({ error: null }),
+      insert: vi.fn().mockReturnThis(),
+      select: vi.fn().mockResolvedValue({ error: { message: 'Permission denied' } }),
+    });
+    const { weeklyStatisticsRevision } = useLeagueDataChanges();
+    const beforeSave = weeklyStatisticsRevision.value;
+    const wrapper = mountPointsPage();
+    await flushPromises();
+
+    wrapper.findComponent({ name: 'UButton' }).vm.$emit('click');
+    await flushPromises();
+
+    expect(mocks.addToast).toHaveBeenCalledOnce();
+    expect(mocks.addToast).toHaveBeenCalledWith(expect.objectContaining({
+      color: 'error', description: 'Failed to update this gameweek',
+    }));
+    expect(weeklyStatisticsRevision.value).toBe(beforeSave);
     wrapper.unmount();
   });
 

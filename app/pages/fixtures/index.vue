@@ -165,34 +165,39 @@ const progressStats = computed(() => {
 });
 
 const updateWeeklyStats = async () => {
-  const week = selectedWeek.value;
-  const teams = await draftedTeamsStore.fetchDraftedTeamsWithPlayerPointsByGameweek(week);
-  const formattedWeeklyData = teams.map((team) => {
-    const stats = calculateWeeklyStats(team, week);
-    return {
-      team: team.drafted_team_id,
-      week,
-      points: stats.points,
-      goals: stats.goals,
-      assists: stats.assists,
-      clean_sheets: stats.clean_sheets,
-      red_cards: stats.red_cards,
-    };
-  });
+  try {
+    const week = selectedWeek.value;
+    const teams = await draftedTeamsStore.fetchDraftedTeamsWithPlayerPointsByGameweek(week);
+    const formattedWeeklyData = teams.map((team) => {
+      const stats = calculateWeeklyStats(team, week);
+      return {
+        team: team.drafted_team_id,
+        week,
+        points: stats.points,
+        goals: stats.goals,
+        assists: stats.assists,
+        clean_sheets: stats.clean_sheets,
+        red_cards: stats.red_cards,
+      };
+    });
 
-  const { error: deleteError } = await supabase
-    .from('weekly_statistics')
-    .delete()
-    .eq('week', week);
+    const { error: deleteError } = await supabase
+      .from('weekly_statistics')
+      .delete()
+      .eq('week', week);
 
-  if (deleteError) throw new Error('Failed to update this gameweek');
+    if (deleteError) throw new Error('Failed to update this gameweek');
 
-  const { error: insertError } = await supabase.from('weekly_statistics').insert(formattedWeeklyData).select();
+    const { error: insertError } = await supabase.from('weekly_statistics').insert(formattedWeeklyData).select();
 
-  if (insertError) throw new Error('Failed to update this gameweek');
+    if (insertError) throw new Error('Failed to update this gameweek');
 
-  notifyWeeklyStatisticsChanged();
-  handleApiSuccess(`Week ${week} has been updated`, toast);
+    notifyWeeklyStatisticsChanged();
+    handleApiSuccess(`Week ${week} has been updated`, toast);
+  }
+  catch (error) {
+    handleApiError(error, toast);
+  }
 };
 </script>
 

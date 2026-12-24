@@ -4,6 +4,8 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import type { WeeklyData, WeeklyWinners } from '@/types/Table';
 import { withSetup } from '@/tests/setup';
 import { useHomepageDashboard } from '@/composables/useHomepageDashboard';
+import { useLeagueDataChanges } from '~/composables/useLeagueDataChanges';
+import { flushPromises } from '@vue/test-utils';
 
 // Mock the table store
 const mockFetchWeeklyStatsData = vi.fn();
@@ -55,7 +57,7 @@ const mockFrom = vi.fn().mockImplementation((table: string) => {
   return makeChain(response);
 });
 
-let rpcQueues: Record<string, MockResponse[]> = {};
+let rpcQueues: Record<string, Array<MockResponse | Promise<MockResponse>>> = {};
 
 const mockRpc = vi.fn().mockImplementation((name: string) => {
   const queue = rpcQueues[name];
@@ -148,6 +150,47 @@ describe('dashboard empty statistics', () => {
     expect(consoleError).toHaveBeenCalledWith('Error fetching top position players:', queryError);
     expect(consoleError).toHaveBeenCalledTimes(1);
     expect(dashboard.topPositionPlayers.value).toEqual({ 1: null, 2: null, 3: null, 4: null });
+    app.unmount();
+  });
+
+  const topMidfielder = (points: number) => [
+    { position: 3, player_id: 1, web_name: 'Saka', image: 'saka.png', points },
+  ];
+
+  it('catches up with a save made during the initial dashboard load', async () => {
+    let finishInitialRead!: (response: MockResponse) => void;
+    rpcQueues['get_top_players_by_position'] = [
+      new Promise<MockResponse>((resolve) => { finishInitialRead = resolve; }),
+      { data: topMidfielder(9), error: null },
+    ];
+    const [dashboard, app] = withSetup(() => useHomepageDashboard());
+    const initialLoad = dashboard.loadDashboardData();
+    await flushPromises();
+    useLeagueDataChanges().notifyPlayerStatisticsChanged();
+    await flushPromises();
+    finishInitialRead({ data: topMidfielder(5), error: null });
+    await initialLoad;
+    await flushPromises();
+
+    expect(dashboard.topPositionPlayers.value[3]?.points).toBe(9);
+    app.unmount();
+  });
+
+  it('keeps existing top players when the read following a save fails', async () => {
+    rpcQueues['get_top_players_by_position'] = [
+      { data: topMidfielder(9), error: null },
+      { data: null, error: { message: 'Network error' } },
+    ];
+    const [dashboard, app] = withSetup(() => useHomepageDashboard());
+    await dashboard.loadDashboardData();
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    useLeagueDataChanges().notifyPlayerStatisticsChanged();
+    await flushPromises();
+
+    expect(dashboard.topPositionPlayers.value[3]?.points).toBe(9);
+    expect(dashboard.isLoading.value).toBe(false);
+    expect(consoleError).toHaveBeenCalled();
     app.unmount();
   });
 });

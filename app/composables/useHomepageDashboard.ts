@@ -1,4 +1,4 @@
-import { ref, readonly } from 'vue';
+import { ref, readonly, watch } from 'vue';
 import { useTableStore } from '@/stores/table';
 import type { WeeklyData } from '@/types/Table';
 import type { Database } from '@/types/database.types';
@@ -6,6 +6,7 @@ import type { WeeklyTransfer, TopPositionPlayers, PositionMover, PositionMovers 
 import { PlayerPosition } from '@/types/PlayerPosition';
 import { getPositionName } from '@/utils/playerPosition';
 import { useAppSettings } from '@/composables/useAppSettings';
+import { useLeagueDataChanges } from '~/composables/useLeagueDataChanges';
 
 const TOP_PLAYER_POSITIONS = [
   PlayerPosition.GOALKEEPER,
@@ -22,6 +23,7 @@ export function useHomepageDashboard() {
   const tableStore = useTableStore();
   const supabase = useSupabaseClient<Database>();
   const { getCurrentGameweek: getGameweekFromDB } = useAppSettings();
+  const { playerStatisticsRevision, weeklyStatisticsRevision } = useLeagueDataChanges();
 
   const isLoading = ref(false);
   const error = ref<string | null>(null);
@@ -89,12 +91,14 @@ export function useHomepageDashboard() {
   };
 
   const fetchTopPositionPlayers = async (): Promise<void> => {
+    const revision = playerStatisticsRevision.value;
     try {
       const { data, error: topPlayersError } = await supabase.rpc('get_top_players_by_position');
 
+      if (playerStatisticsRevision.value !== revision) return;
+
       if (topPlayersError) {
         console.error('Error fetching top position players:', topPlayersError);
-        topPositionPlayers.value = emptyTopPositionPlayers();
         return;
       }
 
@@ -115,11 +119,10 @@ export function useHomepageDashboard() {
     }
     catch (err) {
       console.error('Error fetching top position players:', err);
-      topPositionPlayers.value = emptyTopPositionPlayers();
     }
   };
 
-  const fetchWeeklyTransfers = async (week: number): Promise<void> => {
+  const fetchWeeklyTransfersData = async (week: number): Promise<WeeklyTransfer[]> => {
     try {
       const { data: transfers, error: transfersError } = await supabase
         .from('drafted_transfers')
@@ -128,12 +131,11 @@ export function useHomepageDashboard() {
 
       if (transfersError) {
         console.error('Error fetching transfers:', transfersError);
-        return;
+        return [];
       }
 
       if (!transfers || transfers.length === 0) {
-        weeklyTransfers.value = [];
-        return;
+        return [];
       }
 
       const draftedPlayerIds = transfers.map(t => t.drafted_player);
@@ -217,15 +219,21 @@ export function useHomepageDashboard() {
         };
       });
 
-      weeklyTransfers.value = results;
+      return results;
     }
     catch (err) {
       console.error('Error fetching weekly transfers:', err);
-      weeklyTransfers.value = [];
+      return [];
     }
   };
 
+  const fetchWeeklyTransfers = async (week: number): Promise<void> => {
+    weeklyTransfers.value = await fetchWeeklyTransfersData(week);
+  };
+
   const loadDashboardData = async (): Promise<void> => {
+    const playerRevision = playerStatisticsRevision.value;
+    const weeklyRevision = weeklyStatisticsRevision.value;
     try {
       isLoading.value = true;
       error.value = null;
@@ -266,8 +274,44 @@ export function useHomepageDashboard() {
     }
     finally {
       isLoading.value = false;
+      if (currentGameweek.value !== null) {
+        await Promise.all([
+          playerStatisticsRevision.value !== playerRevision ? fetchTopPositionPlayers() : Promise.resolve(),
+          weeklyStatisticsRevision.value !== weeklyRevision ? updateWeeklyResults() : Promise.resolve(),
+        ]);
+      }
     }
   };
+
+  watch(playerStatisticsRevision, async () => {
+    if (!isLoading.value && currentGameweek.value !== null) await fetchTopPositionPlayers();
+  });
+
+  const updateWeeklyResults = async () => {
+    const revision = weeklyStatisticsRevision.value;
+    try {
+      const week = await getGameweekFromDB();
+      const [nextWeeklyData, , nextTransfers] = await Promise.all([
+        tableStore.fetchWeeklyStatsData(week),
+        tableStore.fetchWeeklyWinners(),
+        week !== currentGameweek.value ? fetchWeeklyTransfersData(week) : Promise.resolve(weeklyTransfers.value),
+      ]);
+      if (weeklyStatisticsRevision.value !== revision) return;
+
+      currentGameweek.value = week;
+      weeklyData.value = nextWeeklyData;
+      weeklyTransfers.value = nextTransfers;
+    }
+    catch (err) {
+      if (weeklyStatisticsRevision.value === revision) {
+        error.value = err instanceof Error ? err.message : 'Failed to update dashboard results';
+      }
+    }
+  };
+
+  watch(weeklyStatisticsRevision, async () => {
+    if (!isLoading.value && currentGameweek.value !== null) await updateWeeklyResults();
+  });
 
   return {
     getCurrentGameweek,
